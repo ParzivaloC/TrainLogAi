@@ -6,6 +6,7 @@
 /*__NODE_ONLY_START__*/
 const { MUSCLES, SEED_EXERCISES } = require('./catalog.js');
 const { UnitConverter, KG_PER_LB, toKg, fromKg } = require('./units.js');
+const { SetRules } = require('./session.js');
 /*__NODE_ONLY_END__*/
 
 /* ============================================================
@@ -167,7 +168,7 @@ class Estimator {
   /** Лучший подход в упражнении по медиане 1ПМ; ненадёжные отбрасываются, если есть пригодные. */
   static bestSet(sets, pattern, opts) {
     let best = null;
-    for (const s of sets) {
+    for (const s of SetRules.working(sets)) {
       const est = Estimator.estimate(s.weight, s.reps, pattern, opts);
       if (!est) continue;
       const cand = { set: s, est };
@@ -223,7 +224,7 @@ class VolumeAnalyzer {
       for (const entry of (s.entries || [])) {
         const def = ex[entry.exerciseId];
         if (!def) continue;
-        const n = (entry.sets || []).length;
+        const n = SetRules.working(entry.sets).length;
         if (!n) continue;
         for (const [muscle, weight] of Object.entries(def.contributions || {})) {
           out[wk][muscle] = (out[wk][muscle] || 0) + n * weight;
@@ -237,7 +238,7 @@ class VolumeAnalyzer {
   static sessionTonnage(session) {
     let t = 0;
     for (const entry of (session.entries || []))
-      for (const s of (entry.sets || []))
+      for (const s of SetRules.working(entry.sets))
         if (Number.isFinite(+s.weight) && Number.isFinite(+s.reps)) t += (+s.weight) * (+s.reps);
     return t;
   }

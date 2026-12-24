@@ -9,6 +9,7 @@ if (typeof require !== 'undefined' && typeof module !== 'undefined') {
   var VolumeAnalyzer = __core.VolumeAnalyzer;
   var StallDetector = __core.StallDetector;
   var fromKg = __core.fromKg;
+  var SetRules = require('./session.js').SetRules;
 }
 /*__NODE_ONLY_END__*/
 
@@ -160,7 +161,7 @@ const SEVERITY_RANK = { high: 3, warn: 2, info: 1 };
     const out = [];
     for (const s of sessions)
       for (const e of (s.entries || []))
-        for (const st of (e.sets || [])) out.push({ ...st, date: s.date, exerciseId: e.exerciseId });
+        for (const st of SetRules.working(e.sets)) out.push({ ...st, date: s.date, exerciseId: e.exerciseId });
     return out;
   }
 
@@ -528,13 +529,18 @@ const SEVERITY_RANK = { high: 3, warn: 2, info: 1 };
     };
 
     const findings = [];
+    const errors = [];
     for (const rule of RULES) {
-      let r = null;
-      try { r = rule(ctx); } catch (e) { r = null; }
-      if (r) findings.push(...[].concat(r));
+      try {
+        const r = rule(ctx);
+        if (r) findings.push(...[].concat(r));
+      } catch (e) {
+        // Сломанное правило не должно молча исчезать из выдачи: сообщаем наверх.
+        errors.push({ rule: rule.name || 'anonymous', message: (e && e.message) || String(e) });
+      }
     }
     findings.sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity]);
-    return { findings, context: ctx, errors: [] };
+    return { findings, context: ctx, errors };
   }
 
 /** Детерминированный движок диагностики: правила — чистые функции над срезом. */

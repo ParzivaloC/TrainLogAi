@@ -66,24 +66,26 @@ function renderDraft() {
     const rows = entry.sets.map((s, si) => {
       // В черновике вес хранится в отображаемых единицах и переводится
       // в килограммы только при сохранении сессии.
-      const est = Estimator.estimate(s.weight, s.reps, def.pattern, estOpts(def));
-      return `<tr>
+      const est = SetRules.isWarmup(s) ? null : Estimator.estimate(s.weight, s.reps, def.pattern, estOpts(def));
+      const bwTitle = def.bodyweight ? 'Вес тела: укажи внешнее отягощение, 0 или оставь пусто' : '';
+      return `<tr class="${s.warmup ? 'warmup-row' : ''}">
         <td class="dim">${si + 1}</td>
-        <td><input type="number" inputmode="decimal" step="0.5" min="0" value="${s.weight ?? ''}" data-e="${ei}" data-s="${si}" data-f="weight" placeholder="0"></td>
+        <td><input type="number" inputmode="decimal" step="0.5" min="0" value="${s.weight ?? ''}" data-e="${ei}" data-s="${si}" data-f="weight" placeholder="0"${bwTitle ? ` title="${esc(bwTitle)}"` : ''}></td>
         <td><input type="number" inputmode="numeric" step="1" min="1" value="${s.reps ?? ''}" data-e="${ei}" data-s="${si}" data-f="reps" placeholder="0"></td>
         <td><input type="number" inputmode="decimal" step="0.5" min="5" max="10" value="${s.rpe ?? ''}" data-e="${ei}" data-s="${si}" data-f="rpe" placeholder="—" title="Воспринимаемое усилие, шкала 5–10"></td>
         <td class="dim">${est ? fmt(est.mean) + ' ' + u() : '—'}</td>
+        <td><label class="warm-cell" title="Разминочный подход: сохранится в истории, но не войдёт в объём, 1ПМ, тоннаж и рекорды"><input type="checkbox" data-e="${ei}" data-s="${si}" data-f="warmup"${s.warmup ? ' checked' : ''}><span>разм.</span></label></td>
         <td><button class="icon" data-act="del-set" data-e="${ei}" data-s="${si}" title="Удалить подход">&times;</button></td>
       </tr>
-      <tr class="hint-row"><td></td><td colspan="5"><div class="hint" id="hint-${ei}-${si}"></div></td></tr>`;
+      <tr class="hint-row"><td></td><td colspan="6"><div class="hint" id="hint-${ei}-${si}"></div></td></tr>`;
     }).join('');
     return `<div class="entry">
       <div class="entry-head">
-        <strong>${esc(def.name)}</strong>
+        <strong>${esc(def.name)}</strong>${def.bodyweight ? ' <span class="dim small">— вес тела: внешнее отягощение, 0 или пусто</span>' : ''}
         <button class="icon" data-act="del-entry" data-e="${ei}" title="Убрать упражнение">&times;</button>
       </div>
       <table class="sets">
-        <thead><tr><th>№</th><th>Вес (${u()})</th><th>Повторы</th><th title="Воспринимаемое усилие, шкала 5–10">Усилие</th><th>1ПМ</th><th></th></tr></thead>
+        <thead><tr><th>№</th><th>Вес (${u()})</th><th>Повторы</th><th title="Воспринимаемое усилие, шкала 5–10">Усилие</th><th>1ПМ</th><th title="Разминочный подход: не входит в объём, 1ПМ, тоннаж и рекорды">Разм.</th><th></th></tr></thead>
         <tbody>${rows}</tbody>
       </table>
       <button class="ghost" data-act="add-set" data-e="${ei}">+ Добавить подход</button>
@@ -122,7 +124,8 @@ function editSession(id) {
       sets: (en.sets || []).map(st => ({
         weight: +toDisplay(st.weight).toFixed(2),
         reps: st.reps,
-        rpe: st.rpe ?? ''
+        rpe: st.rpe ?? '',
+        warmup: st.warmup === true
       }))
     }))
   };
@@ -139,15 +142,47 @@ function renderSessionList() {
   host.innerHTML = s.map(sess => {
     const lifts = (sess.entries || []).map(e => {
       const def = Store.exercise(e.exerciseId);
-      return def ? `${esc(def.name)} ×${e.sets.length}` : null;
+      if (!def) return null;
+      const working = SetRules.working(e.sets).length;
+      const warm = (e.sets || []).length - working;
+      if (!working) return `${esc(def.name)} — только разминка`;
+      return `${esc(def.name)} ×${working}${warm ? ` (+${warm} разм.)` : ''}`;
     }).filter(Boolean).join(' · ');
     return `<div class="row">
       <div><strong>${esc(fmtDate(sess.date))}</strong><div class="dim small">${lifts || 'пусто'}</div></div>
       <div class="right"><span class="dim small">${showW(VolumeAnalyzer.sessionTonnage(sess), 0)} всего</span>
-      <button class="ghost" data-act="edit-session" data-id="${sess.id}" title="Изменить сессию">Правка</button>
-      <button class="icon" data-act="del-session" data-id="${sess.id}" title="Удалить сессию">&times;</button></div>
+      <button class="ghost" data-act="edit-session" data-id="${esc(sess.id)}" title="Изменить сессию">Правка</button>
+      <button class="icon" data-act="del-session" data-id="${esc(sess.id)}" title="Удалить сессию">&times;</button></div>
     </div>`;
   }).join('');
+}
+
+/** Личные рекорды по рабочим подходам: разминка в них не участвует. */
+function renderRecords() {
+  const host = $('#records-list');
+  if (!host) return;
+  const st = Store.get();
+  const recs = PersonalRecords.all(st.sessions, st.exercises, 'kg');
+  if (!recs.length) {
+    host.innerHTML = `<p class="empty">Пока нет рабочих подходов — рекорды появятся после первой сохранённой сессии.</p>`;
+    return;
+  }
+  host.innerHTML = `<table class="data records"><thead><tr>
+    <th>Упражнение</th><th>Лучший 1ПМ</th><th>Тяжелейший подход</th><th>Больше повторов</th>
+  </tr></thead><tbody>${recs.map(r => {
+    const w = r.weight
+      ? (r.weight.weight > 0 ? `${showW(r.weight.weight, 1)} × ${r.weight.reps}` : `без отягощения × ${r.weight.reps}`)
+      : '—';
+    const reps = r.reps
+      ? `${r.reps.reps} повт.${r.reps.weight > 0 ? ' с ' + showW(r.reps.weight, 1) : ''}`
+      : '—';
+    return `<tr>
+      <td><strong>${esc(r.name)}</strong></td>
+      <td>${r.e1rm ? showW(r.e1rm.value, 1) : '<span class="dim">—</span>'}</td>
+      <td>${w}</td>
+      <td>${reps}</td>
+    </tr>`;
+  }).join('')}</tbody></table>`;
 }
 
 /* ============================================================
@@ -754,7 +789,7 @@ const SetHint = (() => {
     const set = entry.sets[si];
     const host = document.querySelector(`#hint-${ei}-${si}`);
     if (!host) return;
-    if (!(+set.weight > 0 && +set.reps > 0)) { host.innerHTML = ''; return; }
+    if (SetRules.isWarmup(set) || !(+set.reps > 0) || !(+set.weight > 0)) { host.innerHTML = ''; return; }
 
     const d = deterministic(entry.exerciseId, +set.weight, +set.reps);
     if (!d) { host.innerHTML = ''; return; }
@@ -833,7 +868,7 @@ function switchTab(tab) {
   $$('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
   $$('.panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + tab));
   // График строим только когда его контейнер уже виден.
-  if (tab === 'progress') { Charts.renderE1RM(); AutoAnalysis.schedule(); }
+  if (tab === 'progress') { Charts.renderE1RM(); renderRecords(); AutoAnalysis.schedule(); }
   if (tab === 'volume') Charts.renderVolume();
   if (tab === 'coach') { Coach.renderDiagnostics(); Coach.renderChat(); renderAiState(); }
   if (tab === 'profile') { renderEvidenceList(); renderAiState(); }
@@ -841,7 +876,7 @@ function switchTab(tab) {
 
 /** Единая точка реакции на изменение данных или профиля. */
 function onDataChanged() {
-  if (Store.get().ui.tab === 'progress') { Charts.renderE1RM(); AutoAnalysis.schedule(); }
+  if (Store.get().ui.tab === 'progress') { Charts.renderE1RM(); renderRecords(); AutoAnalysis.schedule(); }
   if (Store.get().ui.tab === 'coach') Coach.renderDiagnostics();
   if (Store.get().ui.tab === 'volume') Charts.renderVolume();
 }
@@ -964,6 +999,7 @@ function init() {
   renderDraft();
   renderDraftMode();
   renderSessionList();
+  renderRecords();
   switchTab(Store.get().ui.tab || 'log');
 
   $$('.tab').forEach(t => t.addEventListener('click', () => switchTab(t.dataset.tab)));
@@ -1013,10 +1049,25 @@ function init() {
     const i = e.target;
     if (!i.dataset.f) return;
     const set = draft.entries[+i.dataset.e].sets[+i.dataset.s];
+    const def = Store.exercise(draft.entries[+i.dataset.e].exerciseId);
+    if (i.dataset.f === 'warmup') {
+      set.warmup = i.checked;
+      const tr = i.closest('tr');
+      if (tr) {
+        tr.classList.toggle('warmup-row', i.checked);
+        // 1ПМ у разминки не показываем: она не участвует в оценке максимума.
+        const cell = tr.children[4];
+        const est = (!i.checked && def) ? Estimator.estimate(set.weight, set.reps, def.pattern, estOpts(def)) : null;
+        if (cell) cell.textContent = est ? fmt(est.mean) + ' ' + u() : '—';
+      }
+      const hint = document.getElementById(`hint-${+i.dataset.e}-${+i.dataset.s}`);
+      if (hint) hint.innerHTML = '';
+      return;
+    }
     set[i.dataset.f] = i.value === '' ? '' : +i.value;
     // Обновляем только живую ячейку 1ПМ — полный ререндер увёл бы фокус.
-    const def = Store.exercise(draft.entries[+i.dataset.e].exerciseId);
-    const est = def ? Estimator.estimate(set.weight, set.reps, def.pattern, estOpts(def)) : null;
+    const est = (!SetRules.isWarmup(set) && def)
+      ? Estimator.estimate(set.weight, set.reps, def.pattern, estOpts(def)) : null;
     const cell = i.closest('tr').children[4];
     if (cell) cell.textContent = est ? fmt(est.mean) + ' ' + u() : '—';
   });
@@ -1026,16 +1077,33 @@ function init() {
   $('#draft-entries').addEventListener('change', e => {
     const i = e.target;
     if (!i.dataset || !i.dataset.f) return;
+    if (i.dataset.f === 'warmup') {
+      const hint = document.getElementById(`hint-${+i.dataset.e}-${+i.dataset.s}`);
+      if (hint) hint.innerHTML = '';
+      return;
+    }
     SetHint.show(+i.dataset.e, +i.dataset.s);
   });
 
   $('#save-session').addEventListener('click', () => {
+    // Граница ввода: переводим вес из единиц интерфейса в килограммы и
+    // пропускаем подходы через SetRules. Разминка сохраняется с флагом,
+    // вес тела допускает 0 или пустое поле.
     const entries = draft.entries
-      .map(en => ({ exerciseId: en.exerciseId, sets: en.sets.filter(s => +s.weight > 0 && +s.reps > 0).map(s => ({
-        weight: +fromDisplay(+s.weight).toFixed(4),   // граница ввода: в хранилище только килограммы
-        reps: +s.reps, ...(s.rpe ? { rpe: +s.rpe } : {}) })) }))
+      .map(en => {
+        const def = Store.exercise(en.exerciseId);
+        const sets = en.sets
+          .map(s => SetRules.normalize({
+            weight: (s.weight === '' || s.weight == null) ? '' : +fromDisplay(+s.weight).toFixed(4),
+            reps: s.reps,
+            rpe: s.rpe,
+            warmup: s.warmup === true
+          }, def))
+          .filter(Boolean);
+        return { exerciseId: en.exerciseId, sets };
+      })
       .filter(en => en.sets.length);
-    if (!entries.length) { alert('Нечего сохранять — у каждого подхода нужен вес и число повторов.'); return; }
+    if (!entries.length) { alert('Нечего сохранять — у каждого подхода нужны повторы и вес (для упражнений с весом тела допустим 0).'); return; }
     if (draft.editingId) Store.updateSession(draft.editingId, { date: draft.date, entries });
     else Store.addSession({ date: draft.date, entries });
     draft = { date: draft.date, entries: [], editingId: null };

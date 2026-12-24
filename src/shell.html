@@ -89,7 +89,16 @@ table.data th {
 table.data td { padding: 7px 10px 7px 0; border-bottom: 1px solid #f4f4f5; }
 
 .entry { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 10px; background: var(--surface); }
-.entry-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.entry-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 8px; }
+.entry-head strong { flex: 1; }
+
+/* --- разминочные подходы --- */
+.warm-cell { display: inline-flex; align-items: center; justify-content: center; gap: 4px; cursor: pointer; color: var(--dim); font-size: 11px; white-space: nowrap; }
+.warm-cell input { width: auto; margin: 0; cursor: pointer; }
+.warm-cell span { display: none; }
+tr.warmup-row { background: var(--warn-bg); }
+tr.warmup-row td { color: var(--dim); }
+tr.warmup-row .warm-cell { color: var(--warn-text); font-weight: 600; }
 
 .row { display: flex; justify-content: space-between; align-items: center; padding: 9px 0; border-bottom: 1px solid #f4f4f5; gap: 12px; }
 .row:last-child { border-bottom: none; }
@@ -198,9 +207,9 @@ footer li { margin-bottom: 5px; }
   table.sets thead { display: none; }
   table.sets tr:not(.hint-row) {
     display: grid;
-    grid-template-columns: 22px 1fr 1fr 1fr 30px;
-    grid-template-areas: 'n w r e d';
-    gap: 6px; align-items: center;
+    grid-template-columns: 22px 1fr 1fr 0.85fr 46px 30px;
+    grid-template-areas: 'n w r e t d';
+    gap: 5px; align-items: center;
     padding: 7px 0; border-bottom: 1px solid var(--border);
   }
   table.sets tr:not(.hint-row) td { padding: 0; }
@@ -209,7 +218,10 @@ footer li { margin-bottom: 5px; }
   table.sets tr:not(.hint-row) td:nth-child(3) { grid-area: r; }
   table.sets tr:not(.hint-row) td:nth-child(4) { grid-area: e; }
   table.sets tr:not(.hint-row) td:nth-child(5) { display: none; }  /* 1ПМ уходит в подсказку */
-  table.sets tr:not(.hint-row) td:nth-child(6) { grid-area: d; }
+  table.sets tr:not(.hint-row) td:nth-child(6) { grid-area: t; }
+  table.sets tr:not(.hint-row) td:nth-child(7) { grid-area: d; }
+  .warm-cell { flex-direction: column; gap: 1px; font-size: 10px; line-height: 1.1; }
+  .warm-cell span { display: inline; }
   table.sets input[type=number] { width: 100%; font-size: 16px; padding: 9px 8px; }  /* 16px — иначе iOS зумит */
   tr.hint-row td { grid-area: unset; }
 
@@ -238,8 +250,9 @@ footer li { margin-bottom: 5px; }
 
 /* Экраны меньше 360 px: убираем даже колонку усилия из сетки. */
 @media (max-width: 359px) {
-  table.sets tr:not(.hint-row) { grid-template-columns: 18px 1fr 1fr 26px; grid-template-areas: 'n w r d'; }
-  table.sets tr:not(.hint-row) td:nth-child(4) { display: none; }
+  table.sets tr:not(.hint-row) { grid-template-columns: 18px 1fr 1fr 40px 26px; grid-template-areas: 'n w r t d'; }
+  table.sets tr:not(.hint-row) td:nth-child(4),
+  table.sets tr:not(.hint-row) td:nth-child(5) { display: none; }
 }
 </style>
 </head>
@@ -277,7 +290,7 @@ footer li { margin-bottom: 5px; }
       </div>
       <div id="draft-mode" class="controls" style="margin-top:-6px"></div>
       <div id="draft-entries"></div>
-      <p class="empty" style="margin-top:10px">Записывай только рабочие подходы — разминочные завысят объём. Столбец «Усилие» (воспринимаемая тяжесть по шкале 5–10) необязателен, но заметно улучшает диагностику плато.</p>
+      <p class="empty" style="margin-top:10px">Разминочные подходы отмечай флажком «Разм.»: они сохранятся в истории, но не войдут в объём, 1ПМ, тоннаж, диагностику и личные рекорды. Для упражнений с весом тела можно оставить вес пустым или поставить 0. Столбец «Усилие» (воспринимаемая тяжесть по шкале 5–10) необязателен, но заметно улучшает диагностику плато.</p>
     </div>
 
     <div class="card">
@@ -295,6 +308,11 @@ footer li { margin-bottom: 5px; }
       <p class="empty" id="e1rm-empty">Для этого упражнения данных пока нет.</p>
       <div id="stall-verdict" style="margin-top:12px"></div>
       <div id="progress-table"></div>
+    </div>
+
+    <div class="card">
+      <h2>Личные рекорды <span class="dim">— по рабочим подходам, разминка не учитывается</span></h2>
+      <div id="records-list"></div>
     </div>
 
     <div class="card">

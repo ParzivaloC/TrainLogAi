@@ -57,7 +57,13 @@ setTimeout(() => { say('!! тест миграции завис'); process.exit(
 
   say('\n== Миграция v1 -> v2 ==');
 
-  t('схема поднята до 5', () => eq(state().schemaVersion, 5));
+  t('схема поднята до 6', () => eq(state().schemaVersion, 6));
+
+  t('v6: шаблоны появились пустым списком, разминки в старых сессиях нет', () => {
+    const st = state();
+    ok(Array.isArray(st.templates) && st.templates.length === 0, 'нет списка шаблонов');
+    eq(st.sessions[0].entries[0].sets[0].warmup, undefined);
+  });
 
   t('v5: данные v1 были в килограммах и остались нетронутыми', () => {
     // Исходное состояние имело unit:'kg', поэтому конвертировать нечего.

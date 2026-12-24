@@ -260,7 +260,7 @@ setTimeout(() => { console.error('\nFATAL: smoke test hung (30s)'); process.exit
   t('state survives a reload from localStorage', () => {
     const raw = window.localStorage.getItem('trainlog.state');
     const parsed = JSON.parse(raw);
-    eq(parsed.schemaVersion, 5);
+    eq(parsed.schemaVersion, 6);
     ok(parsed.sessions.length > 0);
   });
 

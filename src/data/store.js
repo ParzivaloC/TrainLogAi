@@ -5,6 +5,7 @@
    ============================================================ */
 /*__NODE_ONLY_START__*/
 const { SEED_EXERCISES } = require('../domain/catalog.js');
+const { BackupValidator } = require('../domain/session.js');
 /*__NODE_ONLY_END__*/
 
 /** Адаптер localStorage с ленивым доступом: конструктор не трогает браузер. */
@@ -18,7 +19,7 @@ class BrowserStorage {
 
 class WorkoutStore {
   static KEY = 'trainlog.state';
-  static SCHEMA = 5;
+  static SCHEMA = 6;
 
   constructor(storage) {
     this.storage = storage || new BrowserStorage(WorkoutStore.KEY);
@@ -33,6 +34,7 @@ class WorkoutStore {
       unit: 'kg',
       sessions: [],
       exercises: SEED_EXERCISES.map(e => ({ ...e })),
+      templates: [],
       profile: { experience: 'intermediate', bodyweight: null, goal: 'both' },
       // Ключ живёт только в этом браузере и НЕ попадает в резервную копию.
       apiKey: '',
@@ -100,6 +102,21 @@ class WorkoutStore {
       s.schemaVersion = 5;
     }
 
+    // v5 -> v6: разминочные подходы и шаблоны тренировок.
+    // Старые сессии не имели флага warmup — они и остаются рабочими.
+    // Флаг оставляем только явным true, чтобы в хранилище не было мусора.
+    if (s.schemaVersion === 5) {
+      for (const sess of (s.sessions || []))
+        for (const en of ((sess && sess.entries) || []))
+          for (const st of ((en && en.sets) || [])) {
+            if (!st || typeof st !== 'object') continue;
+            if (st.warmup === true) st.warmup = true;
+            else delete st.warmup;
+          }
+      if (!Array.isArray(s.templates)) s.templates = [];
+      s.schemaVersion = 6;
+    }
+
     const d = this.defaults();
     return { ...d, ...s, ui: { ...d.ui, ...(s.ui || {}) } };
   }
@@ -136,11 +153,19 @@ class WorkoutStore {
 
   exercise(id) { return this.state.exercises.find(e => e.id === id) || null; }
 
+  /** Сохраняет сессию, пропустив подходы через канонизацию и проверку. */
   addSession(session) {
-    session.id = 's' + Date.now() + Math.random().toString(36).slice(2, 6);
-    this.state.sessions.push(session);
+    const entries = BackupValidator.sanitizeEntries(session && session.entries, this.state.exercises);
+    if (!entries.length) return null;
+    const clean = {
+      id: 's' + Date.now() + Math.random().toString(36).slice(2, 6),
+      date: BackupValidator.isIsoDate(session.date) ? session.date : new Date().toISOString().slice(0, 10),
+      entries
+    };
+    this.state.sessions.push(clean);
     this.state.sessions.sort((a, b) => a.date.localeCompare(b.date));
     this.save();
+    return clean;
   }
 
   removeSession(id) {
@@ -153,10 +178,44 @@ class WorkoutStore {
   updateSession(id, patch) {
     const i = this.state.sessions.findIndex(s => s.id === id);
     if (i < 0) return false;
-    this.state.sessions[i] = { ...this.state.sessions[i], ...patch, id };
+    const next = { ...this.state.sessions[i], ...patch, id };
+    if (patch && patch.entries !== undefined)
+      next.entries = BackupValidator.sanitizeEntries(patch.entries, this.state.exercises);
+    if (patch && patch.date !== undefined && !BackupValidator.isIsoDate(patch.date))
+      next.date = this.state.sessions[i].date;
+    this.state.sessions[i] = next;
     this.state.sessions.sort((a, b) => a.date.localeCompare(b.date));
     this.save();
     return true;
+  }
+
+  /* ---------- шаблоны тренировок ---------- */
+
+  addTemplate(name, entries) {
+    const clean = BackupValidator.sanitizeEntries(entries, this.state.exercises);
+    if (!clean.length) return null;
+    const tpl = {
+      id: 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      name: String(name == null ? '' : name).trim().slice(0, 60) || 'Шаблон',
+      entries: clean,
+      updatedAt: Date.now()
+    };
+    this.state.templates.push(tpl);
+    this.save();
+    return tpl;
+  }
+
+  removeTemplate(id) {
+    this.state.templates = this.state.templates.filter(t => t.id !== id);
+    this.save();
+  }
+
+  getTemplate(id) { return (this.state.templates || []).find(t => t.id === id) || null; }
+
+  /** Последняя сессия по дате (для «повторить прошлую»). */
+  lastSession() {
+    const list = this.state.sessions;
+    return list.length ? list[list.length - 1] : null;
   }
 
   addExercise(def) {
@@ -174,6 +233,11 @@ class WorkoutStore {
     const used = this.state.sessions.some(s => (s.entries || []).some(e => e.exerciseId === id));
     if (used) return { ok: false, reason: 'используется в записанных сессиях' };
     this.state.exercises = this.state.exercises.filter(e => e.id !== id);
+    // В шаблонах упражнение не блокирует удаление — просто убираем его оттуда.
+    for (const tpl of (this.state.templates || [])) {
+      tpl.entries = (tpl.entries || []).filter(en => en.exerciseId !== id);
+    }
+    this.state.templates = (this.state.templates || []).filter(t => (t.entries || []).length);
     this.save();
     return { ok: true };
   }
@@ -208,10 +272,14 @@ class WorkoutStore {
   // Ключ и модель в резервную копию не попадают, поэтому при загрузке файла
   // и при сбросе их нужно сохранить — иначе импорт молча «разлогинивал» ИИ.
   replaceAll(next) {
+    if (!next || typeof next !== 'object' || !Array.isArray(next.sessions))
+      throw new Error('bad backup');
     const keep = { apiKey: this.state.apiKey, aiModel: this.state.aiModel };
-    const src = next && typeof next === 'object' ? { ...next } : next;
-    if (src && typeof src === 'object') delete src.apiKey;   // чужой ключ из файла не принимаем
-    this.state = this.migrate(src);
+    const src = { ...next };
+    delete src.apiKey;   // чужой ключ из файла не принимаем
+    // Миграция поднимает старую схему, затем валидатор убирает опасные id,
+    // чужие поля и подходы, которые не переживут перезагрузку.
+    this.state = BackupValidator.sanitizeState(this.migrate(src));
     this.state.apiKey = keep.apiKey || '';
     this.state.aiModel = keep.aiModel || this.state.aiModel;
     this.save();
