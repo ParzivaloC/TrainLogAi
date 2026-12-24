@@ -20,6 +20,7 @@ const PWA_STATIC = ['manifest.webmanifest', 'sw.js', 'icon-192.png', 'icon-512.p
 const SOURCES = [
   'domain/catalog.js',
   'domain/units.js',
+  'domain/timer.js',
   'domain/session.js',
   'domain/core.js',
   'domain/records.js',

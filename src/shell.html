@@ -100,6 +100,32 @@ tr.warmup-row { background: var(--warn-bg); }
 tr.warmup-row td { color: var(--dim); }
 tr.warmup-row .warm-cell { color: var(--warn-text); font-weight: 600; }
 
+/* --- таймер отдыха --- */
+.rest-timer {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  border: 1px solid var(--border); background: var(--surface); border-radius: var(--radius);
+  padding: 10px 12px; margin: 4px 0 12px;
+}
+.rest-timer.running { border-color: #c7d7fb; background: var(--accent-soft); }
+.rest-timer.done { border-color: var(--warn-border); background: var(--warn-bg); }
+.rest-face { display: flex; flex-direction: column; gap: 1px; min-width: 150px; }
+.rest-display { font-size: 24px; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+.rest-controls { margin-bottom: 0; }
+
+/* --- календарь и история --- */
+.calendar { width: 100%; max-width: 390px; }
+.cal-weekdays, .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.cal-weekdays { margin-bottom: 4px; }
+.cal-weekdays span { text-align: center; font-size: 11px; color: var(--dim); }
+.cal-cell { min-height: 36px; display: flex; align-items: center; justify-content: center; border-radius: 6px; font-size: 13px; }
+.cal-blank { visibility: hidden; }
+.cal-day { border: 1px solid transparent; background: var(--surface); color: var(--dim); padding: 0; cursor: pointer; }
+.cal-day:hover:not(:disabled) { background: var(--accent-soft); color: var(--text); }
+.cal-day.has-session { background: var(--accent-soft); border-color: #c7d7fb; color: #1d4ed8; font-weight: 600; }
+.cal-day.today { outline: 1px solid var(--border); }
+.cal-day.selected { border-color: var(--accent); background: var(--accent); color: #fff; }
+#history-search { flex: 0 1 220px; }
+
 .row { display: flex; justify-content: space-between; align-items: center; padding: 9px 0; border-bottom: 1px solid #f4f4f5; gap: 12px; }
 .row:last-child { border-bottom: none; }
 .right { display: flex; align-items: center; gap: 10px; }
@@ -285,16 +311,53 @@ footer li { margin-bottom: 5px; }
         <label class="field">Дата <input type="date" id="draft-date"></label>
         <select id="exercise-picker"></select>
         <button id="add-exercise">Добавить упражнение</button>
+        <button id="repeat-last" title="Заполнить черновик упражнениями последней сохранённой сессии">Повторить прошлую</button>
         <span class="spacer" style="flex:1"></span>
         <button class="primary" id="save-session">Сохранить сессию</button>
       </div>
       <div id="draft-mode" class="controls" style="margin-top:-6px"></div>
+      <div id="rest-timer" class="rest-timer">
+        <div class="rest-face">
+          <span id="rest-timer-display" class="rest-display">--:--</span>
+          <span id="rest-timer-info" class="dim small">Таймер отдыха: выбери время или сохрани сессию — запустится само.</span>
+        </div>
+        <div class="controls rest-controls">
+          <button type="button" data-rest="60">1:00</button>
+          <button type="button" data-rest="90">1:30</button>
+          <button type="button" data-rest="120">2:00</button>
+          <button type="button" data-rest="180">3:00</button>
+          <button type="button" id="rest-stop" disabled>Стоп</button>
+        </div>
+      </div>
       <div id="draft-entries"></div>
       <p class="empty" style="margin-top:10px">Разминочные подходы отмечай флажком «Разм.»: они сохранятся в истории, но не войдут в объём, 1ПМ, тоннаж, диагностику и личные рекорды. Для упражнений с весом тела можно оставить вес пустым или поставить 0. Столбец «Усилие» (воспринимаемая тяжесть по шкале 5–10) необязателен, но заметно улучшает диагностику плато.</p>
     </div>
 
     <div class="card">
-      <h2>Записанные сессии</h2>
+      <h2>Шаблоны тренировок <span class="dim">— сохранённый набор упражнений для быстрого старта</span></h2>
+      <div class="controls">
+        <button id="save-template">Сохранить черновик как шаблон</button>
+        <span class="dim small">Шаблон запоминает упражнения, подходы, вес и пометки разминки из текущего черновика.</span>
+      </div>
+      <div id="template-list"></div>
+    </div>
+
+    <div class="card">
+      <h2>Календарь тренировок <span class="dim">— дни с записями подсвечены, нажми на день для фильтра</span></h2>
+      <div class="controls">
+        <button id="cal-prev" title="Предыдущий месяц">←</button>
+        <strong id="cal-title"></strong>
+        <button id="cal-next" title="Следующий месяц">→</button>
+        <span id="cal-summary" class="dim small"></span>
+        <span class="spacer" style="flex:1"></span>
+        <input type="search" id="history-search" placeholder="Поиск по упражнению" style="min-width:160px">
+        <button id="cal-clear" title="Сбросить фильтр и поиск">Все сессии</button>
+      </div>
+      <div id="calendar" class="calendar"></div>
+    </div>
+
+    <div class="card">
+      <h2>Записанные сессии<span id="history-filter-label" class="dim"></span></h2>
       <div id="session-list"></div>
     </div>
   </section>

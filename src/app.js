@@ -27,6 +27,7 @@ const showW = (kg, d = 1) => fmt(toDisplay(kg), d) + ' ' + u();
 
 /* Даты хранятся в ISO (по нему идёт сортировка), а показываются по-русски. */
 const MONTHS_SHORT = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+const MONTHS_FULL = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
 /** 2026-07-30 -> 30.07.2026 */
 const fmtDate = iso => {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
@@ -53,7 +54,69 @@ function confBadge(est) {
 /* ============================================================
    Черновик текущей записываемой сессии.
    ============================================================ */
-let draft = { date: today(), entries: [], editingId: null };
+let draft = { date: today(), entries: [], editingId: null, from: null };
+
+/* Фильтр истории: выбранный в календаре день и строка поиска по упражнению. */
+let selectedDate = null;
+let historySearch = '';
+let calYear = new Date().getFullYear();
+let calMonth = new Date().getMonth();
+
+/** Записи из хранилища (кг) → черновик (отображаемые единицы). */
+const toDraftEntries = entries => (entries || []).map(en => ({
+  exerciseId: en.exerciseId,
+  sets: (en.sets || []).map(st => ({
+    weight: +toDisplay(st.weight).toFixed(2),
+    reps: st.reps,
+    rpe: st.rpe ?? '',
+    warmup: st.warmup === true
+  }))
+})).filter(en => Store.exercise(en.exerciseId) && en.sets.length);
+
+/** Черновик → канонические записи в килограммах для сохранения или шаблона. */
+function normalizeDraftEntries() {
+  return draft.entries
+    .map(en => {
+      const def = Store.exercise(en.exerciseId);
+      const sets = en.sets
+        .map(s => SetRules.normalize({
+          weight: (s.weight === '' || s.weight == null) ? '' : +fromDisplay(+s.weight).toFixed(4),
+          reps: s.reps,
+          rpe: s.rpe,
+          warmup: s.warmup === true
+        }, def))
+        .filter(Boolean);
+      return { exerciseId: en.exerciseId, sets };
+    })
+    .filter(en => en.sets.length);
+}
+
+/** Заполняет черновик упражнениями из прошлой сессии или шаблона. */
+function fillDraftFrom(entries, label) {
+  const converted = toDraftEntries(entries);
+  if (!converted.length) { alert('В записи нет доступных упражнений.'); return false; }
+  if (draft.entries.length && !confirm('Заменить текущие упражнения в черновике?')) return false;
+  draft.entries = converted;
+  draft.from = label || null;
+  renderDraft();
+  renderDraftMode();
+  return true;
+}
+
+function setCalendarFromIso(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+  if (!m) return;
+  calYear = +m[1];
+  calMonth = +m[2] - 1;
+}
+
+function shiftCalendar(delta) {
+  const d = new Date(calYear, calMonth + delta, 1);
+  calYear = d.getFullYear();
+  calMonth = d.getMonth();
+  selectedDate = null;
+  renderHistory();
+}
 
 function renderDraft() {
   const host = $('#draft-entries');
@@ -97,16 +160,17 @@ function renderDraft() {
 function renderDraftMode() {
   const badge = $('#draft-mode');
   if (!badge) return;
+  const origin = draft.from ? ` <span class="badge">${esc(draft.from)}</span>` : '';
   if (draft.editingId) {
-    badge.innerHTML = `<span class="badge sev-warn">Правка записи</span>
+    badge.innerHTML = `<span class="badge sev-warn">Правка записи</span>${origin}
       <button class="ghost" id="cancel-edit">Отменить правку</button>`;
     $('#cancel-edit').addEventListener('click', () => {
-      draft = { date: today(), entries: [], editingId: null };
+      draft = { date: today(), entries: [], editingId: null, from: null };
       renderDraft(); renderDraftMode();
     });
     $('#save-session').textContent = 'Сохранить изменения';
   } else {
-    badge.innerHTML = '';
+    badge.innerHTML = origin.trim();
     $('#save-session').textContent = 'Сохранить сессию';
   }
 }
@@ -118,6 +182,7 @@ function editSession(id) {
   draft = {
     date: sess.date,
     editingId: id,
+    from: null,
     entries: (sess.entries || []).map(en => ({
       exerciseId: en.exerciseId,
       // В черновике вес живёт в отображаемых единицах.
@@ -136,9 +201,28 @@ function editSession(id) {
 }
 
 function renderSessionList() {
-  const s = Store.get().sessions.slice().reverse();
   const host = $('#session-list');
-  if (!s.length) { host.innerHTML = `<p class="empty">Сессий пока нет.</p>`; return; }
+  if (!host) return;
+  const q = historySearch.trim().toLowerCase();
+  let s = Store.get().sessions.slice().reverse();
+  if (selectedDate) s = s.filter(x => x.date === selectedDate);
+  if (q) s = s.filter(x => (x.entries || []).some(e => {
+    const def = Store.exercise(e.exerciseId);
+    return def && def.name.toLowerCase().includes(q);
+  }));
+  const label = $('#history-filter-label');
+  if (label) {
+    const bits = [];
+    if (selectedDate) bits.push(`день ${fmtDate(selectedDate)}`);
+    if (q) bits.push(`поиск «${historySearch.trim()}»`);
+    label.textContent = bits.length ? ` — ${bits.join(', ')}` : '';
+  }
+  if (!s.length) {
+    host.innerHTML = `<p class="empty">${(selectedDate || q)
+      ? 'Ничего не найдено — измени фильтр или нажми «Все сессии».'
+      : 'Сессий пока нет.'}</p>`;
+    return;
+  }
   host.innerHTML = s.map(sess => {
     const lifts = (sess.entries || []).map(e => {
       const def = Store.exercise(e.exerciseId);
@@ -184,6 +268,139 @@ function renderRecords() {
     </tr>`;
   }).join('')}</tbody></table>`;
 }
+
+/* ============================================================
+   Календарь и история: месяц с отметками тренировок, фильтр по
+   дню и поиск по названию упражнения. Сами данные не меняются.
+   ============================================================ */
+function renderCalendar() {
+  const host = $('#calendar');
+  if (!host) return;
+  const title = $('#cal-title');
+  if (title) title.textContent = `${MONTHS_FULL[calMonth]} ${calYear}`;
+  const counts = {};
+  for (const s of Store.get().sessions) counts[s.date] = (counts[s.date] || 0) + 1;
+  const firstDow = (new Date(calYear, calMonth, 1).getDay() + 6) % 7;
+  const totalDays = new Date(calYear, calMonth + 1, 0).getDate();
+  const t = today();
+  let monthCount = 0;
+  const cells = [];
+  for (let i = 0; i < firstDow; i++) cells.push('<div class="cal-cell cal-blank"></div>');
+  for (let d = 1; d <= totalDays; d++) {
+    const iso = `${calYear}-${String(calMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    const n = counts[iso] || 0;
+    if (n) monthCount += n;
+    const cls = ['cal-cell', 'cal-day'];
+    if (n) cls.push('has-session');
+    if (iso === t) cls.push('today');
+    if (iso === selectedDate) cls.push('selected');
+    cells.push(`<button type="button" class="${cls.join(' ')}" data-date="${iso}"${n ? ` title="Записей за день: ${n}"` : ''}>${d}</button>`);
+  }
+  host.innerHTML = `<div class="cal-weekdays">${['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map(w => `<span>${w}</span>`).join('')}</div>` +
+    `<div class="cal-grid">${cells.join('')}</div>`;
+  const summary = $('#cal-summary');
+  if (summary) summary.textContent = monthCount ? `Записей за месяц: ${monthCount}` : '';
+}
+
+/** Единая перерисовка истории: календарь и отфильтрованный список. */
+function renderHistory() {
+  renderCalendar();
+  renderSessionList();
+}
+
+/* ============================================================
+   Шаблоны тренировок: сохраняем текущий черновик и применяем
+   его обратно в черновик одним нажатием.
+   ============================================================ */
+function renderTemplateList() {
+  const host = $('#template-list');
+  if (!host) return;
+  const tpls = Store.get().templates || [];
+  if (!tpls.length) {
+    host.innerHTML = `<p class="empty">Шаблонов пока нет. Собери черновик и нажми «Сохранить черновик как шаблон».</p>`;
+    return;
+  }
+  host.innerHTML = tpls.map(t => {
+    const parts = (t.entries || []).map(en => {
+      const def = Store.exercise(en.exerciseId);
+      if (!def) return null;
+      const total = (en.sets || []).length;
+      const work = SetRules.working(en.sets).length;
+      if (!work) return `${esc(def.name)} — только разминка`;
+      return `${esc(def.name)} ×${work}${total > work ? ` (+${total - work} разм.)` : ''}`;
+    }).filter(Boolean).join(' · ') || 'пусто';
+    return `<div class="row">
+      <div><strong>${esc(t.name)}</strong><div class="dim small">${parts}</div></div>
+      <div class="right">
+        <button class="ghost" data-act="use-template" data-id="${esc(t.id)}">Применить</button>
+        <button class="icon" data-act="del-template" data-id="${esc(t.id)}" title="Удалить шаблон">&times;</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+/* ============================================================
+   Таймер отдыха между подходами. Обратный отсчёт считается по
+   Date.now(), а не по числу тиков, поэтому не уплывает при
+   задержках таймера. Сам таймер — простой визуальный, для MVP.
+   ============================================================ */
+const RestTimer = (() => {
+  let handle = null;
+  let endsAt = 0;
+  let total = 0;
+  let reason = '';
+  const IDLE_TEXT = 'Таймер отдыха: выбери время или сохрани сессию — запустится само.';
+
+  function paint() {
+    const box = $('#rest-timer'), display = $('#rest-timer-display');
+    const info = $('#rest-timer-info'), stopBtn = $('#rest-stop');
+    if (!box || !display) return;
+    const leftMs = Math.max(0, endsAt - Date.now());
+    const open = total > 0 && leftMs > 0;
+    if (total > 0) display.textContent = RestSchedule.format(Math.ceil(leftMs / 1000));
+    box.classList.toggle('running', open);
+    box.classList.toggle('done', total > 0 && !open);
+    if (stopBtn) stopBtn.disabled = !open;
+    if (open && info)
+      info.textContent = reason
+        ? `${reason} — ${RestSchedule.format(Math.ceil(leftMs / 1000))}`
+        : `Отдых ${RestSchedule.format(Math.ceil(leftMs / 1000))}`;
+  }
+
+  function finish() {
+    if (handle) { clearInterval(handle); handle = null; }
+    const info = $('#rest-timer-info');
+    if (info) info.textContent = reason ? `${reason}: отдых окончен.` : 'Отдых окончен — можно к следующему подходу.';
+    paint();
+    try { if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate([200, 100, 200]); } catch (e) {}
+  }
+
+  function tick() {
+    if (total > 0 && Date.now() >= endsAt) { finish(); return; }
+    paint();
+  }
+
+  function start(seconds, why) {
+    const secs = Math.max(1, Math.round(Number(seconds) || 0));
+    if (handle) { clearInterval(handle); handle = null; }
+    total = secs;
+    endsAt = Date.now() + secs * 1000;
+    reason = why || '';
+    paint();
+    handle = setInterval(tick, 250);
+  }
+
+  function stop() {
+    if (handle) { clearInterval(handle); handle = null; }
+    total = 0; endsAt = 0; reason = '';
+    const display = $('#rest-timer-display'), info = $('#rest-timer-info');
+    if (display) display.textContent = '--:--';
+    if (info) info.textContent = IDLE_TEXT;
+    paint();
+  }
+
+  return { start, stop };
+})();
 
 /* ============================================================
    Charts — слой отображения поверх анализаторов, только чтение.
@@ -987,8 +1204,11 @@ function syncControls() {
     ? '' : +toDisplay(st.profile.bodyweight).toFixed(1);
   const mf = $('#ai-model'); if (mf) mf.value = st.aiModel;
   const kf = $('#api-key'); if (kf) kf.value = st.apiKey ? '••••••••' : '';
+  selectedDate = null;
+  historySearch = '';
+  const hs = $('#history-search'); if (hs) hs.value = '';
   if ($('#draft-date')) $('#draft-date').value = draft.date;
-  renderProfileHint(); renderCustomList(); renderAiState();
+  renderProfileHint(); renderCustomList(); renderAiState(); renderTemplateList();
 }
 
 function init() {
@@ -996,9 +1216,12 @@ function init() {
   populateSelects();
   $('#draft-date').value = draft.date;
   $('#unit-toggle').value = Store.get().unit;
+  const lastSess = Store.lastSession();
+  if (lastSess) setCalendarFromIso(lastSess.date);
   renderDraft();
   renderDraftMode();
-  renderSessionList();
+  renderHistory();
+  renderTemplateList();
   renderRecords();
   switchTab(Store.get().ui.tab || 'log');
 
@@ -1017,12 +1240,68 @@ function init() {
     Store.setUnit(next);
     $('#profile-bodyweight').value = Store.get().profile.bodyweight == null
       ? '' : +toDisplay(Store.get().profile.bodyweight).toFixed(1);
-    renderDraft(); renderSessionList();
-    if (Store.get().ui.tab === 'progress') Charts.renderE1RM();
+    renderDraft(); renderHistory();
+    if (Store.get().ui.tab === 'progress') { Charts.renderE1RM(); renderRecords(); }
     if (Store.get().ui.tab === 'volume') Charts.renderVolume();
   });
 
   $('#draft-date').addEventListener('change', e => { draft.date = e.target.value; });
+
+  $('#repeat-last').addEventListener('click', () => {
+    const last = Store.lastSession();
+    if (!last) { alert('Пока нет сохранённых сессий — повторять нечего.'); return; }
+    fillDraftFrom(last.entries, `Повтор сессии от ${fmtDate(last.date)}`);
+    $('#draft-date').value = draft.date;
+  });
+
+  $('#save-template').addEventListener('click', () => {
+    const entries = normalizeDraftEntries();
+    if (!entries.length) { alert('Черновик пуст или в подходах не хватает данных — сохранять в шаблон нечего.'); return; }
+    const firstDef = Store.exercise(entries[0].exerciseId);
+    const suggested = firstDef ? `Шаблон: ${firstDef.name}` : 'Шаблон тренировки';
+    const raw = prompt('Название шаблона', suggested);
+    if (raw === null) return;
+    const tpl = Store.addTemplate(raw, entries);
+    if (!tpl) { alert('Не удалось сохранить шаблон.'); return; }
+    renderTemplateList();
+  });
+
+  $('#template-list').addEventListener('click', e => {
+    const b = e.target.closest('button[data-act]'); if (!b) return;
+    if (b.dataset.act === 'use-template') {
+      const tpl = Store.getTemplate(b.dataset.id);
+      if (tpl) fillDraftFrom(tpl.entries, `Шаблон «${tpl.name}»`);
+      return;
+    }
+    if (b.dataset.act === 'del-template' && confirm('Удалить этот шаблон?')) {
+      Store.removeTemplate(b.dataset.id);
+      renderTemplateList();
+    }
+  });
+
+  $('#cal-prev').addEventListener('click', () => shiftCalendar(-1));
+  $('#cal-next').addEventListener('click', () => shiftCalendar(1));
+  $('#cal-clear').addEventListener('click', () => {
+    selectedDate = null;
+    historySearch = '';
+    const hs = $('#history-search'); if (hs) hs.value = '';
+    renderHistory();
+  });
+  $('#calendar').addEventListener('click', e => {
+    const b = e.target.closest('button[data-date]'); if (!b) return;
+    selectedDate = selectedDate === b.dataset.date ? null : b.dataset.date;
+    renderHistory();
+  });
+  $('#history-search').addEventListener('input', e => {
+    historySearch = e.target.value;
+    renderSessionList();
+  });
+
+  $('#rest-timer').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.id === 'rest-stop') { RestTimer.stop(); return; }
+    if (b.dataset.rest) RestTimer.start(+b.dataset.rest);
+  });
 
   $('#add-exercise').addEventListener('click', () => {
     const id = $('#exercise-picker').value;
@@ -1086,37 +1365,29 @@ function init() {
   });
 
   $('#save-session').addEventListener('click', () => {
-    // Граница ввода: переводим вес из единиц интерфейса в килограммы и
-    // пропускаем подходы через SetRules. Разминка сохраняется с флагом,
-    // вес тела допускает 0 или пустое поле.
-    const entries = draft.entries
-      .map(en => {
-        const def = Store.exercise(en.exerciseId);
-        const sets = en.sets
-          .map(s => SetRules.normalize({
-            weight: (s.weight === '' || s.weight == null) ? '' : +fromDisplay(+s.weight).toFixed(4),
-            reps: s.reps,
-            rpe: s.rpe,
-            warmup: s.warmup === true
-          }, def))
-          .filter(Boolean);
-        return { exerciseId: en.exerciseId, sets };
-      })
-      .filter(en => en.sets.length);
+    // Граница ввода: normalizeDraftEntries переводит вес в килограммы и
+    // пропускает подходы через SetRules (разминка, вес тела, диапазоны).
+    const entries = normalizeDraftEntries();
     if (!entries.length) { alert('Нечего сохранять — у каждого подхода нужны повторы и вес (для упражнений с весом тела допустим 0).'); return; }
-    if (draft.editingId) Store.updateSession(draft.editingId, { date: draft.date, entries });
-    else Store.addSession({ date: draft.date, entries });
-    draft = { date: draft.date, entries: [], editingId: null };
-    renderDraft(); renderDraftMode(); renderSessionList(); onDataChanged();
+    const savedDate = draft.date;
+    if (draft.editingId) Store.updateSession(draft.editingId, { date: savedDate, entries });
+    else Store.addSession({ date: savedDate, entries });
+    // Автозапуск таймера отдыха: время зависит от последнего упражнения.
+    const lastEntry = entries[entries.length - 1];
+    const lastDef = Store.exercise(lastEntry.exerciseId);
+    RestTimer.start(RestSchedule.defaultSeconds(lastDef), lastDef ? `Отдых после «${lastDef.name}»` : '');
+    setCalendarFromIso(savedDate);
+    draft = { date: savedDate, entries: [], editingId: null, from: null };
+    renderDraft(); renderDraftMode(); renderHistory(); renderRecords(); onDataChanged();
   });
 
   $('#session-list').addEventListener('click', e => {
     const b = e.target.closest('button[data-act]'); if (!b) return;
     if (b.dataset.act === 'edit-session') { editSession(b.dataset.id); return; }
     if (b.dataset.act === 'del-session' && confirm('Удалить эту сессию?')) {
-      if (draft.editingId === b.dataset.id) draft = { date: today(), entries: [], editingId: null };
+      if (draft.editingId === b.dataset.id) draft = { date: today(), entries: [], editingId: null, from: null };
       Store.removeSession(b.dataset.id);
-      renderDraft(); renderDraftMode(); renderSessionList(); onDataChanged();
+      renderDraft(); renderDraftMode(); renderHistory(); renderRecords(); onDataChanged();
     }
   });
 
@@ -1240,8 +1511,11 @@ function init() {
         if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.sessions)) throw new Error('not a backup');
         if (Store.get().sessions.length && !confirm('Текущие данные будут заменены данными из файла. Продолжить?')) return;
         Store.replaceAll(parsed);
-        draft = { date: today(), entries: [], editingId: null };
-        populateSelects(); syncControls(); renderDraft(); renderDraftMode(); renderSessionList();
+        draft = { date: today(), entries: [], editingId: null, from: null };
+        const lastImported = Store.lastSession();
+        if (lastImported) setCalendarFromIso(lastImported.date);
+        else { const now = new Date(); calYear = now.getFullYear(); calMonth = now.getMonth(); }
+        populateSelects(); syncControls(); renderDraft(); renderDraftMode(); renderHistory(); renderRecords();
         switchTab(Store.get().ui.tab || 'log');
       } catch (err) { alert('Это не похоже на файл дневника.'); }
     };
@@ -1251,13 +1525,17 @@ function init() {
 
   $('#load-demo').addEventListener('click', () => {
     if (Store.get().sessions.length && !confirm('Демо-данные добавятся к существующим. Продолжить?')) return;
-    seedDemo(); populateSelects(); renderDraft(); renderSessionList(); switchTab('progress'); onDataChanged();
+    seedDemo(); populateSelects(); renderDraft();
+    const lastDemo = Store.lastSession();
+    if (lastDemo) setCalendarFromIso(lastDemo.date);
+    renderHistory(); renderRecords(); switchTab('progress'); onDataChanged();
   });
 
   $('#wipe').addEventListener('click', () => {
     if (!confirm('Стереть все сессии, свои упражнения и профиль? Ключ модели сохранится. Сделай экспорт, если данные важны.')) return;
-    Store.reset(); draft = { date: today(), entries: [], editingId: null };
-    populateSelects(); syncControls(); renderDraft(); renderDraftMode(); renderSessionList(); switchTab('log');
+    Store.reset(); draft = { date: today(), entries: [], editingId: null, from: null };
+    const now = new Date(); calYear = now.getFullYear(); calMonth = now.getMonth();
+    populateSelects(); syncControls(); renderDraft(); renderDraftMode(); renderHistory(); renderRecords(); switchTab('log');
   });
 }
 
