@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#18181b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Дневник">
+<title>Дневник тренировок</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.0/dist/chart.umd.js" integrity="sha384-iU8HYtnGQ8Cy4zl7gbNMOhsDTTKX02BTXptVP/vqAWIaTfM7isw76iyZCsjL2eVi" crossorigin="anonymous"></script>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #ffffff;
+  --surface: #fafafa;
+  --border: #e4e4e7;
+  --text: #18181b;
+  --dim: #71717a;
+  --accent: #2563eb;
+  --accent-soft: #eff4fe;
+  --warn-bg: #fef7ec;
+  --warn-border: #f0d9b0;
+  --warn-text: #92610a;
+  --radius: 8px;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+.wrap { max-width: 980px; margin: 0 auto; padding: 20px 20px 60px; }
+
+header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+h1 { font-size: 19px; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
+.sub { color: var(--dim); font-size: 13px; }
+header .spacer { flex: 1; }
+
+nav { display: flex; gap: 2px; border-bottom: 1px solid var(--border); margin: 18px 0 20px; flex-wrap: wrap; }
+.tab {
+  padding: 8px 14px; background: none; border: none; border-bottom: 2px solid transparent;
+  color: var(--dim); font: inherit; font-weight: 500; cursor: pointer; margin-bottom: -1px;
+}
+.tab:hover { color: var(--text); }
+.tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+.panel { display: none; }
+.panel.active { display: block; }
+
+.card { border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin-bottom: 16px; background: var(--bg); }
+.card > h2 { font-size: 14px; font-weight: 600; margin: 0 0 12px; }
+.card > h2 .dim { font-weight: 400; }
+
+.controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+
+button {
+  font: inherit; border-radius: 6px; cursor: pointer; padding: 7px 13px; border: 1px solid var(--border);
+  background: var(--bg); color: var(--text); transition: background .12s, border-color .12s;
+}
+button:hover:not(:disabled) { background: var(--surface); }
+button:disabled { opacity: .5; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.primary:hover:not(:disabled) { background: #1d4ed8; }
+button.ghost { border: 1px dashed var(--border); color: var(--dim); padding: 5px 10px; font-size: 13px; }
+button.icon {
+  border: none; background: none; color: var(--dim); font-size: 17px; line-height: 1;
+  padding: 2px 7px; border-radius: 4px;
+}
+button.icon:hover { background: var(--surface); color: #b91c1c; }
+
+input, select {
+  font: inherit; padding: 6px 9px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--bg); color: var(--text); max-width: 100%;
+}
+input:focus, select:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+input[type=number] { width: 82px; }
+
+label.field { display: inline-flex; align-items: center; gap: 7px; color: var(--dim); font-size: 13px; }
+
+table { border-collapse: collapse; width: 100%; }
+table.sets th, table.sets td { padding: 4px 8px 4px 0; text-align: left; font-size: 13px; }
+table.sets th { color: var(--dim); font-weight: 500; font-size: 12px; }
+table.data { margin-top: 14px; font-size: 13px; }
+table.data th {
+  text-align: left; font-weight: 500; color: var(--dim); font-size: 12px;
+  border-bottom: 1px solid var(--border); padding: 6px 10px 6px 0;
+}
+table.data td { padding: 7px 10px 7px 0; border-bottom: 1px solid #f4f4f5; }
+
+.entry { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 10px; background: var(--surface); }
+.entry-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+
+.row { display: flex; justify-content: space-between; align-items: center; padding: 9px 0; border-bottom: 1px solid #f4f4f5; gap: 12px; }
+.row:last-child { border-bottom: none; }
+.right { display: flex; align-items: center; gap: 10px; }
+
+.dim { color: var(--dim); }
+.small { font-size: 12px; }
+.empty { color: var(--dim); font-size: 13px; padding: 6px 0; margin: 0; }
+
+.badge { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11.5px; font-weight: 500; border: 1px solid var(--border); background: var(--surface); color: var(--dim); cursor: help; }
+.c-measured { background: var(--accent-soft); border-color: #c7d7fb; color: #1d4ed8; }
+.c-good { background: var(--accent-soft); border-color: #dbe6fd; color: #3b6fd4; }
+.c-low { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-text); }
+.c-unreliable { background: #fdf1f1; border-color: #f0c4c4; color: #a13232; }
+.r-steep { background: var(--accent-soft); border-color: #c7d7fb; color: #1d4ed8; }
+
+.note { border: 1px solid var(--border); background: var(--surface); border-radius: var(--radius); padding: 10px 13px; font-size: 13px; }
+.note.warn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-text); }
+
+.chart-box { height: 300px; position: relative; }
+.chart-box.tall { height: 340px; }
+
+.coach-answer { border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--radius); padding: 14px 16px; background: var(--surface); margin-bottom: 8px; }
+.coach-answer p { margin: 0 0 8px; }
+.coach-answer p:last-child { margin-bottom: 0; }
+
+/* --- находки диагностики --- */
+.finding { border: 1px solid var(--border); border-left: 3px solid var(--dim); border-radius: var(--radius); padding: 11px 14px; margin-bottom: 9px; background: var(--surface); }
+.finding.sev-high { border-left-color: #b91c1c; }
+.finding.sev-warn { border-left-color: #c2871a; }
+.finding.sev-info { border-left-color: #9aa0a6; }
+.finding-head { display: flex; align-items: center; gap: 9px; margin-bottom: 4px; flex-wrap: wrap; }
+.finding-body { font-size: 13px; }
+.finding-src { margin-top: 7px; padding-top: 7px; border-top: 1px dashed var(--border); font-size: 12px; color: var(--dim); }
+.finding-src a { color: var(--accent); text-decoration: none; margin-left: 6px; }
+.finding-src a:hover { text-decoration: underline; }
+.badge.sev-high { background: #fdf1f1; border-color: #f0c4c4; color: #a13232; cursor: default; }
+.badge.sev-warn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-text); cursor: default; }
+.badge.sev-info { background: var(--surface); border-color: var(--border); color: var(--dim); cursor: default; }
+
+/* --- чат --- */
+.chat-log { max-height: 380px; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; background: var(--surface); margin-bottom: 10px; }
+.msg { border-radius: var(--radius); padding: 9px 12px; margin-bottom: 8px; font-size: 13px; max-width: 88%; }
+.msg p { margin: 0 0 6px; } .msg p:last-child { margin-bottom: 0; }
+.msg-user { background: var(--accent-soft); border: 1px solid #dbe6fd; margin-left: auto; }
+.msg-ai { background: var(--bg); border: 1px solid var(--border); }
+.chat-input-row { display: flex; gap: 8px; align-items: flex-start; }
+.chat-input-row textarea { flex: 1; font: inherit; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; resize: vertical; color: var(--text); background: var(--bg); }
+.chat-input-row textarea:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+
+/* --- подсказка при вводе --- */
+tr.hint-row td { padding: 0 8px 4px 0 !important; border: none; }
+.hint { font-size: 12px; color: var(--dim); line-height: 1.45; }
+.hint-ai { display: block; margin-top: 2px; color: var(--accent); }
+.hint-ai p { margin: 0; display: inline; }
+
+/* --- конструктор упражнений --- */
+.muscle-picker { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.mp {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
+  padding: 6px 10px; font-size: 13px; line-height: 1.25;
+  border: 1px solid var(--border); background: var(--bg); border-radius: 6px; cursor: pointer;
+}
+.mp-val { font-size: 10.5px; color: var(--dim); }
+.mp-direct { background: var(--accent-soft); border-color: #c7d7fb; color: #1d4ed8; }
+.mp-direct .mp-val { color: #1d4ed8; }
+.mp-indirect { background: var(--surface); border-color: var(--border); }
+input[type=checkbox] { width: auto; }
+
+/* --- авто-анализ --- */
+#auto-analysis.stale { opacity: .45; transition: opacity .2s; }
+button.icon-btn { font-size: 12px; padding: 3px 9px; font-weight: 400; margin-left: 8px; vertical-align: middle; }
+
+footer { margin-top: 26px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--dim); font-size: 12px; }
+footer a { color: var(--accent); text-decoration: none; }
+footer a:hover { text-decoration: underline; }
+footer ul { margin: 8px 0 0; padding-left: 18px; }
+footer li { margin-bottom: 5px; }
+
+/* ============================================================
+   Мобильная вёрстка. Основной сценарий — телефон в зале:
+   ввод одной рукой, крупные цели нажатия, никакой горизонтальной прокрутки.
+   ============================================================ */
+@media (max-width: 700px) {
+  .wrap { padding: 12px 12px calc(76px + env(safe-area-inset-bottom)); }
+  header { padding-top: env(safe-area-inset-top); }
+  h1 { font-size: 17px; }
+  .sub { display: none; }
+  .card { padding: 13px; border-radius: 10px; }
+
+  /* Навигация уезжает вниз: там до неё достаёт большой палец. */
+  nav {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+    margin: 0; background: var(--bg); border-top: 1px solid var(--border); border-bottom: none;
+    padding-bottom: env(safe-area-inset-bottom);
+    justify-content: space-between; gap: 0;
+  }
+  .tab {
+    flex: 1; padding: 11px 2px 9px; font-size: 11px; text-align: center;
+    border-bottom: none; border-top: 2px solid transparent; margin-bottom: 0;
+  }
+  .tab.active { border-top-color: var(--accent); border-bottom-color: transparent; }
+
+  /* Таблица подходов превращается в карточки: 6 колонок на 360 px нечитаемы. */
+  table.sets, table.sets tbody, table.sets tr, table.sets td { display: block; width: 100%; }
+  table.sets thead { display: none; }
+  table.sets tr:not(.hint-row) {
+    display: grid;
+    grid-template-columns: 22px 1fr 1fr 1fr 30px;
+    grid-template-areas: 'n w r e d';
+    gap: 6px; align-items: center;
+    padding: 7px 0; border-bottom: 1px solid var(--border);
+  }
+  table.sets tr:not(.hint-row) td { padding: 0; }
+  table.sets tr:not(.hint-row) td:nth-child(1) { grid-area: n; font-size: 12px; }
+  table.sets tr:not(.hint-row) td:nth-child(2) { grid-area: w; }
+  table.sets tr:not(.hint-row) td:nth-child(3) { grid-area: r; }
+  table.sets tr:not(.hint-row) td:nth-child(4) { grid-area: e; }
+  table.sets tr:not(.hint-row) td:nth-child(5) { display: none; }  /* 1ПМ уходит в подсказку */
+  table.sets tr:not(.hint-row) td:nth-child(6) { grid-area: d; }
+  table.sets input[type=number] { width: 100%; font-size: 16px; padding: 9px 8px; }  /* 16px — иначе iOS зумит */
+  tr.hint-row td { grid-area: unset; }
+
+  /* Таблицы данных прокручиваются, а не ломают ширину страницы. */
+  #progress-table, #volume-table { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  table.data { min-width: 420px; }
+
+  .controls { gap: 7px; }
+  .controls > button, .controls > .field { min-height: 42px; }
+  button { padding: 9px 13px; }
+  button.icon { font-size: 22px; padding: 4px 9px; }
+  select, input { font-size: 16px; }
+  label.field { font-size: 13px; }
+  #save-session { flex: 1; }
+
+  .chart-box { height: 240px; }
+  .chart-box.tall { height: 300px; }
+  .chat-log { max-height: 300px; }
+  .msg { max-width: 94%; }
+  .chat-input-row { flex-direction: column; }
+  .chat-input-row button { width: 100%; }
+
+  .row { flex-wrap: wrap; }
+  footer { font-size: 11px; }
+}
+
+/* Экраны меньше 360 px: убираем даже колонку усилия из сетки. */
+@media (max-width: 359px) {
+  table.sets tr:not(.hint-row) { grid-template-columns: 18px 1fr 1fr 26px; grid-template-areas: 'n w r d'; }
+  table.sets tr:not(.hint-row) td:nth-child(4) { display: none; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>Дневник тренировок</h1>
+    <span class="sub">Прогресс в силе и дробный объём</span>
+    <span class="spacer"></span>
+    <label class="field">Единицы
+      <select id="unit-toggle"><option value="kg">кг</option><option value="lb">фунты</option></select>
+    </label>
+  </header>
+
+  <nav>
+    <button class="tab" data-tab="log">Журнал</button>
+    <button class="tab" data-tab="progress">Прогресс</button>
+    <button class="tab" data-tab="volume">Объём</button>
+    <button class="tab" data-tab="coach">Тренер</button>
+    <button class="tab" data-tab="profile">Профиль</button>
+    <button class="tab" data-tab="data">Данные</button>
+  </nav>
+
+  <!-- ============ ЖУРНАЛ ============ -->
+  <section class="panel" id="tab-log">
+    <div class="card">
+      <h2>Новая сессия</h2>
+      <div class="controls">
+        <label class="field">Дата <input type="date" id="draft-date"></label>
+        <select id="exercise-picker"></select>
+        <button id="add-exercise">Добавить упражнение</button>
+        <span class="spacer" style="flex:1"></span>
+        <button class="primary" id="save-session">Сохранить сессию</button>
+      </div>
+      <div id="draft-mode" class="controls" style="margin-top:-6px"></div>
+      <div id="draft-entries"></div>
+      <p class="empty" style="margin-top:10px">Записывай только рабочие подходы — разминочные завысят объём. Столбец «Усилие» (воспринимаемая тяжесть по шкале 5–10) необязателен, но заметно улучшает диагностику плато.</p>
+    </div>
+
+    <div class="card">
+      <h2>Записанные сессии</h2>
+      <div id="session-list"></div>
+    </div>
+  </section>
+
+  <!-- ============ ПРОГРЕСС ============ -->
+  <section class="panel" id="tab-progress">
+    <div class="card">
+      <h2>Расчётный 1ПМ <span class="dim">— полоса показывает расхождение трёх формул: Эпли, Бжицки и Марзагао</span></h2>
+      <div class="controls"><label class="field">Упражнение <select id="progress-exercise"></select></label></div>
+      <div class="chart-box"><canvas id="chart-e1rm"></canvas></div>
+      <p class="empty" id="e1rm-empty">Для этого упражнения данных пока нет.</p>
+      <div id="stall-verdict" style="margin-top:12px"></div>
+      <div id="progress-table"></div>
+    </div>
+
+    <div class="card">
+      <h2>Разбор динамики <span class="dim">— обновляется сам при изменении данных</span>
+        <button class="icon-btn" id="auto-refresh" title="Пересчитать заново">Обновить</button></h2>
+      <div id="auto-analysis" data-filled="0"><p class="empty">Для автоматического разбора нужно минимум три записи по этому упражнению.</p></div>
+    </div>
+  </section>
+
+  <!-- ============ ОБЪЁМ ============ -->
+  <section class="panel" id="tab-volume">
+    <div class="card">
+      <h2>Дробные подходы в неделю <span class="dim">— среднее за 4 недели, прямая работа = 1.0, косвенная = 0.5</span></h2>
+      <div class="chart-box tall"><canvas id="chart-volume"></canvas></div>
+      <p class="empty" id="vol-empty">Сессий пока нет.</p>
+      <div id="volume-table"></div>
+      <div class="note" style="margin-top:14px">
+        Зоны описывают, где кривая «доза — ответ» крутая, а где пологая. Это не потолки.
+        Мета-регрессия 2024 года нашла положительный наклон связи объёма с гипертрофией
+        с апостериорной вероятностью 100 %, поэтому ни одно число подходов здесь не помечается как вредное.
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ ТРЕНЕР ============ -->
+  <section class="panel" id="tab-coach">
+    <div class="card">
+      <h2>Что нашла диагностика <span class="dim" id="diag-summary"></span></h2>
+      <p class="empty">Проблемы ищет детерминированный код по правилам, а не языковая модель — так исключается выдумывание закономерностей в шумных данных. Модель ниже эти находки объясняет.</p>
+      <div id="coach-findings" style="margin-top:12px"></div>
+    </div>
+
+    <div class="card">
+      <h2>Диалог с тренером</h2>
+      <div id="chat-log" class="chat-log"></div>
+      <div class="chat-input-row">
+        <textarea id="chat-input" rows="2" placeholder="Например: почему стоит жим? хватает ли объёма на спину?"></textarea>
+        <button class="primary" id="chat-send">Спросить</button>
+      </div>
+      <div class="controls" style="margin-top:8px">
+        <button id="chat-clear" data-keep="1">Очистить диалог</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Готовые разборы</h2>
+      <div class="controls">
+        <button class="primary" id="coach-review">Разобрать последние 4 недели</button>
+        <button id="coach-stall">Диагностировать плато</button>
+        <button id="coach-next">Подобрать вес на следующую сессию</button>
+      </div>
+      <p class="empty">Плато и подбор веса берут упражнение, выбранное на вкладке «Прогресс».</p>
+      <div id="coach-out" style="margin-top:12px"></div>
+    </div>
+  </section>
+
+  <!-- ============ ПРОФИЛЬ ============ -->
+  <section class="panel" id="tab-profile">
+    <div class="card">
+      <h2>Профиль <span class="dim">— без стажа нельзя отличить застой от нормального замедления</span></h2>
+      <div class="controls">
+        <label class="field">Стаж
+          <select id="profile-experience">
+            <option value="novice">До года</option>
+            <option value="intermediate">1–3 года</option>
+            <option value="advanced">Более 3 лет</option>
+          </select>
+        </label>
+        <label class="field">Вес тела
+          <input type="number" inputmode="decimal" id="profile-bodyweight" step="0.5" min="0" placeholder="—">
+        </label>
+        <label class="field">Цель
+          <select id="profile-goal">
+            <option value="strength">Сила</option>
+            <option value="hypertrophy">Гипертрофия</option>
+            <option value="both">И то и другое</option>
+          </select>
+        </label>
+      </div>
+      <div class="note" id="profile-hint"></div>
+    </div>
+
+    <div class="card">
+      <h2>Доступ к модели <span class="badge" id="ai-state"></span></h2>
+      <p class="empty">Внутри Cowork модель подключена автоматически. На телефоне нужен собственный ключ Anthropic — он хранится только в этом браузере и не попадает в резервную копию.</p>
+      <div class="controls" style="margin-top:12px">
+        <label class="field" style="flex:1;min-width:220px">Ключ
+          <input type="password" id="api-key" placeholder="sk-ant-…" autocomplete="off" spellcheck="false" style="flex:1">
+        </label>
+        <button id="api-key-clear">Удалить ключ</button>
+      </div>
+      <label class="field">Модель <select id="ai-model"></select></label>
+      <div class="note" id="ai-off-hint" style="margin-top:12px;display:none">
+        Без ключа приложение работает полностью, кроме чата и текстовых разборов: диагностика, оценка максимума, объём и графики считаются на устройстве и не требуют сети.
+      </div>
+      <div class="note" style="margin-top:10px">
+        Ключ отправляется прямо из браузера в Anthropic. Это удобно для личного приложения, но означает, что он лежит в хранилище устройства — не используй его на чужом телефоне и отзови, если устройство потеряно.
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Доказательная база <span class="dim">— на неё ссылается каждое замечание</span></h2>
+      <p class="empty">Версия базы обновляется вместе с артефактом. Из страницы нет доступа в сеть, поэтому подтягивать свежие работы автоматически невозможно — база вшита и версионирована.</p>
+      <div id="evidence-list" style="margin-top:12px"></div>
+    </div>
+  </section>
+
+  <!-- ============ ДАННЫЕ ============ -->
+  <section class="panel" id="tab-data">
+    <div class="card">
+      <h2>Своё упражнение <span class="dim">— если нужного нет в каталоге</span></h2>
+      <div class="controls">
+        <label class="field" style="flex:1;min-width:180px">Название
+          <input type="text" id="new-ex-name" placeholder="Например: тяга на резине" maxlength="40" style="flex:1">
+        </label>
+        <label class="field">Раздел <select id="new-ex-group"></select></label>
+        <label class="field">Тип движения <select id="new-ex-pattern"></select></label>
+      </div>
+      <p class="empty">Отметь мышцы. Нажатие переключает: нет → прямо → косвенно. Прямая работа считается за целый подход, косвенная — за половину.</p>
+      <div id="muscle-picker" class="muscle-picker"></div>
+      <div class="controls" style="margin-top:12px">
+        <label class="field"><input type="checkbox" id="new-ex-bodyweight"> Вес тела (записывается только отягощение)</label>
+        <span style="flex:1"></span>
+        <button class="primary" id="new-ex-save">Добавить</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Свои упражнения</h2>
+      <div id="custom-list"></div>
+    </div>
+    <div class="card">
+      <h2>Резервная копия и сброс</h2>
+      <p class="empty">Данные лежат в локальном хранилище этого артефакта. Если они важны — делай экспорт время от времени.</p>
+      <div class="controls" style="margin-top:12px">
+        <button id="export">Сохранить в файл</button>
+        <button id="import">Загрузить из файла</button>
+        <input type="file" id="import-file" accept=".json,application/json" style="display:none">
+        <button id="load-demo">Загрузить демо-данные</button>
+        <span style="flex:1"></span>
+        <button id="wipe">Стереть всё</button>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <strong>Метод и источники</strong>
+    <ul>
+      <li>1ПМ показан диапазоном, потому что Эпли (<em>w</em>(1+<em>r</em>/30)) и Бжицки (36<em>w</em>/(37−<em>r</em>)) расходятся. Обе хорошо валидируются на 2–10 повторах
+        (<a href="https://www.researchgate.net/publication/235655992_Validation_of_the_Brzycki_equation_for_the_estimation_of_1-RM_in_the_bench_press" target="_blank" rel="noopener">жим лёжа, r≈0.99</a>); оценки дальше 10 повторов помечаются как «Низкая» или «Ненадёжно».</li>
+      <li>Оценки для приседа понижаются независимо от числа повторов — <a href="https://opensiuc.lib.siu.edu/cgi/viewcontent.cgi?article=1744&amp;context=gs_rp" target="_blank" rel="noopener">ни одна формула не показала приемлемой точности для приседа со штангой</a>.</li>
+      <li>Дробный подсчёт подходов и модель убывающей отдачи следуют <a href="https://pubmed.ncbi.nlm.nih.gov/41343037/" target="_blank" rel="noopener">мета-регрессии «доза — ответ» 2024 года</a> (67 исследований, n=2058).</li>
+      <li>Это не медицинская рекомендация. Расчётный 1ПМ — оценка, а не вес, который нужно идти пробовать.</li>
+    </ul>
+  </footer>
+
+</div>
+
+<script>
+/*__CORE__*/
+</script>
+<script>
+/*__APP__*/
+</script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+{
+  "appId": "com.artur.trainlog",
+  "appName": "Дневник тренировок",
+  "webDir": "dist/pwa",
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  }
+}

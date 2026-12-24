@@ -1,0 +1,23 @@
+{
+  "name": "Дневник тренировок",
+  "short_name": "Дневник",
+  "description": "Силовой дневник с диагностикой программы: оценка максимума, дробный объём по мышцам и разбор ошибок со ссылками на исследования.",
+  "lang": "ru",
+  "dir": "ltr",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffffff",
+  "theme_color": "#18181b",
+  "categories": ["health", "fitness", "productivity"],
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Записать сессию", "short_name": "Запись", "url": "./index.html#log" },
+    { "name": "Тренер", "short_name": "Тренер", "url": "./index.html#coach" }
+  ]
+}

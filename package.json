@@ -1,0 +1,33 @@
+{
+  "name": "trainlog",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Дневник тренировок: диагностика программы, оценка максимума и дробный объём по мышцам",
+  "scripts": {
+    "build": "node build.js",
+    "pretest": "node build.js",
+    "test": "node tests/run-all.js",
+    "test:unit": "node tests/unit.test.js",
+    "test:diagnostics": "node tests/diagnostics.test.js",
+    "test:ai": "node tests/ai.test.js",
+    "test:fixes": "node tests/fixes.test.js",
+    "test:pwa": "node tests/pwa.test.js",
+    "test:smoke": "node tests/smoke.test.js",
+    "test:migration": "node tests/migration.test.js",
+    "audit": "node tests/audit.js",
+    "check": "npm run build && npm test && npm run audit",
+    "android:init": "npm i -D @capacitor/cli@^6 @capacitor/core@^6 @capacitor/android@^6 && npm run build && npx cap add android",
+    "android:sync": "npm run build && npx cap sync android",
+    "android:open": "npx cap open android"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^6.2.2",
+    "@capacitor/cli": "^6.2.2",
+    "@capacitor/core": "^6.2.2",
+    "chart.js": "4.5.0",
+    "jsdom": "^24.0.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
